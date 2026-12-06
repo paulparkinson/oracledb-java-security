@@ -14,7 +14,7 @@ OCI Events and Notifications provide at-least-once delivery. The receiving endpo
 
 ## Run against an Oracle Database
 
-The application reads its JDBC URL, wallet location, username, and password from environment variables. Set `TNS_ADMIN` to the wallet directory for a wallet-based connection. Do not copy private environment files into this directory or commit credentials.
+The app defaults to the `direct` profile so the existing demo deployment keeps working. For a direct wallet connection, set `TNS_ADMIN`, `DATABASE_URL`, `DB_USER`, and `DB_PASSWORD`. Do not copy private environment files into this directory or commit credentials.
 
 ```sh
 export TNS_ADMIN=/secure/path/to/wallet
@@ -26,13 +26,28 @@ mvn spring-boot:run
 
 Open `http://localhost:8080/` and select **Check database connection**, or call `GET /api/db/identity`. The endpoint runs a read-only query against `DUAL`. The blog draft is also available at `http://localhost:8080/blog.html`.
 
-For centralized configuration, set `CENTRAL_CONFIG_JDBC_URL` to the provider URL for your Object Storage configuration object. A provider URL is intentionally not committed because it identifies a tenancy resource. The sample's `/api/db/identity` endpoint is a read-only connectivity check; it is not an OCI Notifications webhook.
+## Use OCI centralized configuration
+
+For this path you need only the provider URL and OCI permissions for the app identity. The Object Storage JSON supplies the connection properties, so don't set `DB_USER` or `DB_PASSWORD` for the `centralized` profile.
+
+```sh
+SPRING_PROFILES_ACTIVE=centralized CENTRAL_CONFIG_JDBC_URL='jdbc:oracle:thin:@config-ociobject://<object-url-path>?AUTHENTICATION=OCI_INSTANCE_PRINCIPAL' mvn spring-boot:run
+```
+
+The sample's `/api/db/identity` endpoint is a read-only connection check, not an OCI Notifications webhook. The home page shows the two connection modes and links to the [config walkthrough](http://localhost:8080/blog.html#quickstart).
+
+The original JDBC example also accepts the provider URL directly. In a clone of `oracle-samples/oracle-db-examples`, run:
+
+```sh
+cd java/jdbc-centralized-config
+ORACLE_URL='jdbc:oracle:thin:@config-ociobject://<object-url-path>?AUTHENTICATION=OCI_INSTANCE_PRINCIPAL' mvn -q compile exec:java
+```
 
 ## Sample scope
 
-The repository already contains [jdbc-centralized-config](../jdbc-centralized-config), which demonstrates provider dependencies, provider URLs, a JSON example, a direct datasource, and a UCP helper. Use that example for the configuration-only setup. This directory adds a Spring Boot web shell, UCP datasource wiring, a read-only endpoint, and explanatory material; it does not contain credentials, tenancy identifiers, OCIDs, or a deployed OCI configuration.
+Oracle's [JDBC centralized configuration sample](https://github.com/oracle-samples/oracle-db-examples/tree/main/java/jdbc-centralized-config) demonstrates provider dependencies, provider URLs, a JSON example, a direct datasource, and a UCP helper. Use it for the smallest configuration-only setup. This directory adds a Spring Boot web shell, UCP datasource wiring, a read-only endpoint, and explanatory material; it does not contain credentials, tenancy identifiers, OCIDs, or a deployed OCI configuration.
 
-The public OCI provider README and the provider artifacts checked for this sample do not document or contain the `EVENT_LISTENER_PORT` / `EVENT_LISTENER_PATH` servlet described in the supplied design note. Confirm a supported listener in the exact provider release before using those options; otherwise build and operate a separate receiver. OCI Notifications HTTPS custom URL subscriptions require a publicly accessible endpoint and a CA-issued certificate; self-signed certificates are not accepted. See the expanded steps and references in [BLOG.md](BLOG.md).
+The public OCI provider README does not document the `EVENT_LISTENER_PORT` / `EVENT_LISTENER_PATH` servlet described in the supplied design note. Confirm a supported listener in the exact provider release before using those options; otherwise build and operate a separate receiver. For many use cases, add `config_time_to_live` in seconds to the configuration object and avoid an event receiver. See [BLOG.md](BLOG.md) for the TTL tradeoff and webhook requirements.
 
 ## Configuration and security checklist
 

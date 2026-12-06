@@ -3,63 +3,70 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Oracle JDBC centralized configuration and UCP webhook sample using OCI Object Storage events.">
-  <title>OCI Config Events with Oracle UCP</title>
+  <meta name="description" content="Try Oracle JDBC centralized configuration with OCI Object Storage and UCP.">
+  <title>Oracle JDBC Centralized Configuration Demo</title>
   <style>
     :root { color-scheme: light; --ink: #202124; --muted: #5b626a; --red: #c74634; --line: #d9dde1; --paper: #fff; --wash: #f5f6f7; }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--wash); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; background: var(--wash); color: var(--ink); font: 16px/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     header { padding: 3rem max(1.25rem, calc((100vw - 900px)/2)); background: var(--paper); border-top: 6px solid var(--red); }
     main { max-width: 900px; margin: 2rem auto; padding: 0 1.25rem 3rem; }
     h1 { max-width: 760px; margin: .3rem 0 1rem; font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; }
-    h2 { margin-top: 2.4rem; font-size: 1.4rem; }
+    h2 { margin-top: 2rem; font-size: 1.35rem; }
     .eyebrow { color: var(--red); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
     .lede { max-width: 740px; color: var(--muted); font-size: 1.15rem; }
-    .card { padding: 1.4rem; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
-    .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: .8rem; margin: 1rem 0; }
-    .step { padding: 1rem; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
-    .step b { display: block; margin-bottom: .4rem; color: var(--red); }
-    code { padding: .12rem .35rem; background: #f0f1f2; border-radius: 4px; overflow-wrap: anywhere; }
+    .card { margin: 1.25rem 0; padding: 1.4rem; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+    .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 1rem; }
+    code, pre { overflow-wrap: anywhere; }
+    code { padding: .12rem .35rem; background: #f0f1f2; border-radius: 4px; }
+    pre { padding: 1rem; overflow-x: auto; background: #22272b; color: #f3f4f5; border-radius: 8px; white-space: pre-wrap; }
+    pre code { padding: 0; background: none; }
     a { color: #8f2e23; }
-    .status { margin-top: 1rem; color: var(--muted); }
     button { border: 0; border-radius: 6px; padding: .7rem 1rem; background: var(--red); color: white; font: inherit; cursor: pointer; }
     button:hover { background: #a93627; }
+    .status { margin-top: 1rem; color: var(--muted); }
+    .note { color: var(--muted); font-size: .94rem; }
     footer { padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
   </style>
 </head>
 <body>
   <header>
     <div class="eyebrow">Oracle JDBC · UCP · OCI</div>
-    <h1>Refresh database configuration from OCI events</h1>
-    <p class="lede">A Spring Boot sample using Oracle UCP. OCI Object Storage events can notify the Oracle JDBC OCI configuration provider when the centralized connection descriptor changes.</p>
+    <h1>Centralize your JDBC connection settings</h1>
+    <p class="lede">Keep the connection descriptor and database properties in OCI Object Storage. The OCI JDBC provider loads them when the app connects; your SQL and normal JDBC calls stay the same.</p>
   </header>
   <main>
     <section class="card" aria-labelledby="check-title">
-      <h2 id="check-title">Database connection check</h2>
+      <h2 id="check-title">Try the database connection</h2>
       <p>This read-only check reports the database, service, and authenticated session user.</p>
       <button id="check" type="button">Check database connection</button>
-      <pre id="result" class="status" aria-live="polite">Not checked.</pre>
+      <pre id="result" class="status" aria-live="polite">Ready. Select the button to connect.</pre>
     </section>
-    <section aria-labelledby="flow-title">
-      <h2 id="flow-title">Event flow</h2>
-      <div class="flow">
-        <div class="step"><b>1 · Store</b>JDBC connection JSON in OCI Object Storage. Keep secrets in OCI Vault.</div>
-        <div class="step"><b>2 · Detect</b>Enable object events and match updates/deletes with an OCI Events rule.</div>
-        <div class="step"><b>3 · Deliver</b>Publish to an OCI Notifications topic with an HTTPS custom URL subscription.</div>
-        <div class="step"><b>4 · Refresh</b>The OCI JDBC provider webhook evicts the cached config; the next physical connection fetches current values.</div>
-      </div>
+
+    <section class="modes" aria-label="Choose how to connect">
+      <article class="card">
+        <h2>Use centralized configuration</h2>
+        <ol>
+          <li>Put your connection properties in a private Object Storage JSON object.</li>
+          <li>Grant the app's OCI identity access to that object and any Vault secrets.</li>
+          <li>Set one provider URL and select the centralized profile.</li>
+        </ol>
+        <pre><code>SPRING_PROFILES_ACTIVE=centralized CENTRAL_CONFIG_JDBC_URL='jdbc:oracle:thin:@config-ociobject://&lt;object-url-path&gt;?AUTHENTICATION=OCI_INSTANCE_PRINCIPAL' mvn spring-boot:run</code></pre>
+        <p class="note">The JSON supplies the database user/password and connect descriptor. Do not add those credentials to this command.</p>
+      </article>
+      <article class="card">
+        <h2>Try the direct demo connection</h2>
+        <p>The hosted demo uses a direct database URL to show the connection check. For a local direct connection, configure <code>DATABASE_URL</code>, <code>DB_USER</code>, and <code>DB_PASSWORD</code>.</p>
+        <p><a href="/blog.html#quickstart">See the centralized config quickstart</a> or browse the <a href="/blog.html">full guide</a>.</p>
+      </article>
     </section>
-    <section>
-      <h2>Configure the UCP webhook</h2>
-      <p>Choose the web container first. This example uses Spring Boot's embedded servlet container. Set <code>CENTRAL_CONFIG_JDBC_URL</code> to the OCI provider URL for the configuration object and include <code>EVENT_LISTENER_PORT</code> and <code>EVENT_LISTENER_PATH</code>. Route that listener through HTTPS ingress, then point the Notifications custom HTTPS subscription to it.</p>
-      <ol>
-        <li>Create a Notifications topic and subscribe the provider's HTTPS listener.</li>
-        <li>Create an Events rule for Object Storage <code>Object - Update</code> and <code>Object - Delete</code>, routing the events to that topic.</li>
-        <li>Confirm the configuration object and event resource ID match; test a new physical connection after a controlled object update.</li>
-      </ol>
-      <p>Cache eviction and draining existing UCP sessions are separate. Validate pool lifecycle behavior for the exact JDBC and UCP versions before using this for production PDB relocation.</p>
+
+    <section class="card">
+      <h2>Refresh without a webhook</h2>
+      <p>Start with the provider's <code>config_time_to_live</code> setting if a short delay is acceptable. The provider can refresh cached settings in the background; this does not close connections already in the UCP pool.</p>
+      <p><a href="/blog.html#ttl-refresh">See the TTL option and tradeoffs</a>. Event-driven refresh is a separate advanced setup and needs a verified HTTPS receiver.</p>
     </section>
-    <footer>Credentials are read from the process environment. Do not place secrets, wallet files, or tenancy-specific object URLs in this page or source control. The implementation blog draft and sample guide are in this example's source directory.</footer>
+    <footer>Credentials are read from the process environment or centralized configuration. Do not place secrets, wallet files, or tenancy-specific object URLs in source control. <a href="/blog.html">Read the walkthrough and references.</a></footer>
   </main>
   <script>
     document.getElementById('check').addEventListener('click', async () => {
@@ -71,7 +78,7 @@
         if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
         result.textContent = JSON.stringify(body, null, 2);
       } catch (error) {
-        result.textContent = `Connection check failed: ${error.message}`;
+        result.textContent = `Connection check failed: ${error.message}. Check the configured JDBC URL and OCI access.`;
       }
     });
   </script>

@@ -61,7 +61,7 @@
     <p>The original sample includes the OCI provider dependency, centralized configuration URL patterns, a JSON example, a direct <code>OracleDataSource</code> connection, and a <code>DatabasePoolConfig</code> UCP helper. Its <code>Main</code> class demonstrates a direct datasource and uses the built-in file provider by default; the UCP helper exists but is not the main path run by <code>Main</code>.</p>
     <p>For OCI Object Storage, the extension documents a URL beginning with <code>jdbc:oracle:thin:@config-ociobject://</code> followed by the Object Storage URL path. The JSON payload can hold <code>connect_descriptor</code>, <code>user</code>, <code>password</code>, <code>wallet_location</code>, and JDBC properties. Passwords and wallets can refer to OCI Vault secrets. This is the part behind “only config changes”: add the provider to the runtime classpath, point the datasource URL to the centralized object, provide OCI authentication/IAM, and format the connection properties as documented. Ordinary JDBC calls can stay as they are.</p>
 
-    <h3>Config-only setup: step by step</h3>
+    <h3 id="quickstart">Config-only setup: step by step</h3>
     <ol>
       <li><strong>Choose OCI authentication.</strong> Instance principals are a documented option for OCI compute. Grant least-privilege access to the object and any referenced Vault secrets. For local development, use an approved OCI SDK configuration profile.</li>
       <li><strong>Add compatible libraries.</strong> Put the Oracle JDBC driver and <code>ojdbc-provider-oci</code> on the runtime classpath. Check the provider README/release notes for compatible versions.</li>
@@ -70,10 +70,12 @@
     </ol>
     <pre><code>jdbc:oracle:thin:@config-ociobject://objectstorage.&lt;region&gt;.oraclecloud.com/n/&lt;namespace&gt;/b/&lt;bucket&gt;/o/&lt;object&gt;?AUTHENTICATION=OCI_INSTANCE_PRINCIPAL</code></pre>
     <ol start="5">
-      <li><strong>Point your datasource at it.</strong> In Spring Boot, use an environment-backed property. In the original sample, set <code>ORACLE_URL</code> to the provider URL instead of the built-in file URL. For its UCP helper, use the same value for the pool's JDBC URL.</li>
-      <li><strong>Run the existing connection check.</strong> Confirm object and Vault access, open a connection, and run a harmless query. The JDBC call sites need not know where the properties came from.</li>
+      <li><strong>Point your datasource at it.</strong> In Spring Boot, select the <code>centralized</code> profile and set one environment variable. In the original sample, <code>ORACLE_URL</code> now overrides the file-provider default without a Java edit.</li>
+      <li><strong>Run the connection check.</strong> Confirm object and Vault access, open a connection, and run a harmless query. The JDBC call sites need not know where the properties came from.</li>
     </ol>
-    <pre><code>spring.datasource.url=${CENTRAL_CONFIG_JDBC_URL}</code></pre>
+    <pre><code>SPRING_PROFILES_ACTIVE=centralized CENTRAL_CONFIG_JDBC_URL='jdbc:oracle:thin:@config-ociobject://&lt;object-url-path&gt;?AUTHENTICATION=OCI_INSTANCE_PRINCIPAL' mvn spring-boot:run</code></pre>
+    <p>For the original sample, from <code>java/jdbc-centralized-config</code>:</p>
+    <pre><code>ORACLE_URL='jdbc:oracle:thin:@config-ociobject://&lt;object-url-path&gt;?AUTHENTICATION=OCI_INSTANCE_PRINCIPAL' mvn -q compile exec:java</code></pre>
     <p>An abbreviated payload:</p>
     <pre><code>{
   "connect_descriptor": "&lt;database connect descriptor&gt;",
@@ -83,6 +85,7 @@
     "value": "&lt;vault-secret-ocid&gt;",
     "authentication": { "method": "OCI_INSTANCE_PRINCIPAL" }
   },
+  "config_time_to_live": 60,
   "jdbc": { "oracle.jdbc.ReadTimeout": 30000 }
 }</code></pre>
     <p>For wallet-based connections, follow the provider README's separate <code>wallet_location</code> format and Vault encoding guidance.</p>
@@ -97,7 +100,17 @@
         <tr><td>Retire changed connections</td><td>A pool lifecycle strategy supported by your UCP version</td><td>Guarantee that cache eviction drains the pool</td></tr>
       </tbody>
     </table>
-    <p>The public OCI provider README documents a cache with a default 24-hour time-to-live, background refresh after soft expiration, and up to 30 additional minutes of stale use if refresh fails. It documents <code>config_time_to_live</code>. It does not document <code>EVENT_LISTENER_PORT</code>, <code>EVENT_LISTENER_PATH</code>, or a webhook servlet. I also inspected locally available public provider artifacts; the checked versions did not contain a listener servlet. Verify your exact release before relying on a webhook feature.</p>
+    <p>The public OCI provider README documents a cache with a default 24-hour time-to-live, background refresh after soft expiration, and up to 30 additional minutes of stale use if refresh fails. <code>config_time_to_live</code> is measured in seconds. Setting it to <code>60</code> is a simple way to check more often without building an event receiver. It does not guarantee that every active session changes within exactly 60 seconds, and existing UCP connections have a separate lifecycle. Consider the additional remote reads for your workload. The README does not describe <code>EVENT_LISTENER_PORT</code>, <code>EVENT_LISTENER_PATH</code>, or a webhook servlet; verify the exact release before relying on those options.</p>
+
+    <h2 id="ttl-refresh">Low-friction refresh: start with TTL</h2>
+    <p>For many apps, the simple change loop is: update the JSON object, let the provider refresh cached config, then let UCP create new physical connections with the new properties. Add a top-level TTL when a shorter check interval is appropriate:</p>
+    <pre><code>{
+  "connect_descriptor": "&lt;database connect descriptor&gt;",
+  "user": "&lt;database user&gt;",
+  "password": { "type": "ocivault", "value": "&lt;vault-secret-ocid&gt;" },
+  "config_time_to_live": 60
+}</code></pre>
+    <p>This avoids an Events rule, Notifications subscription, public callback, and callback certificate. It does not force-close sessions already in the pool. Use event delivery only when the extra speed justifies operating a receiver and the target JDBC/UCP versions have a verified refresh lifecycle.</p>
 
     <h2>Optional: react to Object Storage changes</h2>
     <p>Object Storage can emit events for object changes. OCI Events can match them and publish to an OCI Notifications topic. Notifications supports HTTPS custom URL subscriptions and a subscription confirmation step. This provides event delivery infrastructure, but your application still needs a reachable HTTPS handler that implements the Notifications protocol and coordinates configuration and pool refresh.</p>
@@ -141,6 +154,8 @@
     <p>Yes, if the goal is loading connection settings from Object Storage: add the provider dependency, create the JSON object, grant OCI access, and point the datasource or UCP URL to the object. Existing JDBC calls can stay unchanged.</p>
     <h3>Does updating the object replace existing pooled sessions?</h3>
     <p>No. Configuration lookup and an already-open physical connection have separate lifecycles. Test the supported refresh and retirement behavior for your driver and UCP versions.</p>
+    <h3>Can I check for config changes more often without a webhook?</h3>
+    <p>Yes. Set <code>config_time_to_live</code> in seconds in the configuration object. A shorter TTL prompts more frequent refresh attempts, adds remote reads, and does not replace existing pooled sessions.</p>
     <h3>Is the provider webhook part of the public OCI provider sample?</h3>
     <p>The public README and artifacts checked do not document or contain the listener described by <code>EVENT_LISTENER_PORT</code> and <code>EVENT_LISTENER_PATH</code>. Treat it as a separate, version-dependent integration until release documentation for your exact artifact confirms it.</p>
     <footer>Companion demo: <a href="/">database connection page</a>. The connection check executes a read-only query.</footer>
