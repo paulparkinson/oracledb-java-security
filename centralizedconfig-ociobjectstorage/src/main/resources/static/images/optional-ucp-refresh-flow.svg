@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 510" role="img" aria-labelledby="title desc">
+  <title id="title">Optional event-driven configuration refresh for UCP</title>
+  <desc id="desc">An Object Storage update flows through an OCI Events rule and Notifications HTTPS subscription to a confirmed receiver. The receiver refreshes configuration; a subsequent physical UCP connection reads the new settings. Existing pooled sessions have a separate lifecycle.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#52606b"/></marker>
+    <style>
+      .box{fill:#fff;stroke:#3976a8;stroke-width:2;rx:14}.app{fill:#fff5f3;stroke:#c74634}.title{font:700 20px Arial,sans-serif;fill:#20272c}.sub{font:15px Arial,sans-serif;fill:#46525b}.line{stroke:#52606b;stroke-width:3;fill:none;marker-end:url(#arrow)}.note{fill:#f4f5f6;stroke:#aeb7bd;stroke-width:2;stroke-dasharray:8 6;rx:14}.small{font:14px Arial,sans-serif;fill:#46525b}
+    </style>
+  </defs>
+  <rect width="1200" height="510" fill="#f7f8f9" rx="18"/>
+  <text x="40" y="48" class="title">Optional event-driven refresh — validate each handoff</text>
+  <rect x="35" y="100" width="190" height="110" class="box"/><text x="130" y="143" text-anchor="middle" class="title">Object Storage</text><text x="130" y="174" text-anchor="middle" class="sub">object update/delete</text>
+  <rect x="275" y="100" width="190" height="110" class="box"/><text x="370" y="143" text-anchor="middle" class="title">OCI Events</text><text x="370" y="174" text-anchor="middle" class="sub">matching rule</text>
+  <rect x="515" y="100" width="190" height="110" class="box"/><text x="610" y="143" text-anchor="middle" class="title">Notifications</text><text x="610" y="174" text-anchor="middle" class="sub">HTTPS subscription</text>
+  <rect x="755" y="100" width="190" height="110" class="box app"/><text x="850" y="143" text-anchor="middle" class="title">HTTPS receiver</text><text x="850" y="174" text-anchor="middle" class="sub">provider listener*</text>
+  <rect x="995" y="100" width="170" height="110" class="box"/><text x="1080" y="143" text-anchor="middle" class="title">Config cache</text><text x="1080" y="174" text-anchor="middle" class="sub">refresh / evict</text>
+  <path d="M225 155H265" class="line"/><path d="M465 155H505" class="line"/><path d="M705 155H745" class="line"/><path d="M945 155H985" class="line"/>
+  <rect x="375" y="285" width="220" height="105" class="box app"/><text x="485" y="328" text-anchor="middle" class="title">Next physical</text><text x="485" y="360" text-anchor="middle" class="sub">connection loads new config</text>
+  <path d="M1080 210V255H485V275" class="line"/>
+  <rect x="680" y="285" width="485" height="105" class="note"/><text x="922" y="323" text-anchor="middle" class="title">Existing UCP sessions</text><text x="922" y="355" text-anchor="middle" class="sub">separate lifecycle; cache refresh does not imply pool drain</text>
+  <text x="40" y="448" class="small">* The public provider references checked do not document the listener shown here. Confirm the exact release or build an app-owned receiver.</text>
+  <text x="40" y="480" class="small">Notifications delivery, configuration cache behavior, and UCP connection retirement are independent stages.</text>
+</svg>

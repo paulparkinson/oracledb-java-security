@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" role="img" aria-labelledby="title desc">
+  <title id="title">JDBC centralized configuration and optional event path</title>
+  <desc id="desc">A Java app reads a JDBC configuration object from OCI Object Storage, resolves secret references in OCI Vault, and connects to Oracle Database. An optional dashed path routes object changes through OCI Events and Notifications to a separately verified HTTPS listener.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#52606b"/></marker>
+    <marker id="dasharrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9b4b3d"/></marker>
+    <style>
+      .box{fill:#fff;stroke:#b8c1c8;stroke-width:2;rx:16}.app{fill:#fff5f3;stroke:#c74634}.oci{fill:#f2f7fb;stroke:#3976a8}.title{font:700 21px Arial,sans-serif;fill:#20272c}.sub{font:16px Arial,sans-serif;fill:#46525b}.label{font:700 15px Arial,sans-serif;fill:#9b4b3d}.arrow{stroke:#52606b;stroke-width:3;fill:none;marker-end:url(#arrow)}.optional{stroke:#9b4b3d;stroke-width:3;stroke-dasharray:9 8;fill:none;marker-end:url(#dasharrow)}
+    </style>
+  </defs>
+  <rect width="1200" height="470" fill="#f7f8f9" rx="18"/>
+  <text x="40" y="47" class="title">The configuration-only path</text>
+  <rect x="40" y="90" width="220" height="115" class="box app"/>
+  <text x="150" y="130" text-anchor="middle" class="title">Java app / UCP</text>
+  <text x="150" y="163" text-anchor="middle" class="sub">JDBC URL points to config</text>
+  <rect x="350" y="90" width="225" height="115" class="box oci"/>
+  <text x="462" y="130" text-anchor="middle" class="title">Oracle JDBC + OCI</text>
+  <text x="462" y="163" text-anchor="middle" class="sub">provider loads properties</text>
+  <rect x="665" y="90" width="225" height="115" class="box oci"/>
+  <text x="777" y="130" text-anchor="middle" class="title">Object Storage</text>
+  <text x="777" y="163" text-anchor="middle" class="sub">JSON connection config</text>
+  <rect x="975" y="90" width="185" height="115" class="box app"/>
+  <text x="1067" y="130" text-anchor="middle" class="title">Oracle DB</text>
+  <text x="1067" y="163" text-anchor="middle" class="sub">service descriptor</text>
+  <path d="M260 148H340" class="arrow"/><path d="M575 148H655" class="arrow"/><path d="M890 148H965" class="arrow"/>
+  <rect x="665" y="235" width="225" height="82" class="box oci"/>
+  <text x="777" y="270" text-anchor="middle" class="title">OCI Vault</text>
+  <text x="777" y="296" text-anchor="middle" class="sub">optional secret references</text>
+  <path d="M777 205V225" class="arrow"/>
+  <text x="40" y="366" class="label">OPTIONAL EVENT PATH — requires a supported listener or your own HTTPS handler</text>
+  <rect x="40" y="390" width="220" height="60" class="box"/><text x="150" y="427" text-anchor="middle" class="sub">Object change</text>
+  <rect x="350" y="390" width="225" height="60" class="box"/><text x="462" y="427" text-anchor="middle" class="sub">OCI Events rule</text>
+  <rect x="665" y="390" width="225" height="60" class="box"/><text x="777" y="427" text-anchor="middle" class="sub">Notifications topic</text>
+  <rect x="975" y="390" width="185" height="60" class="box app"/><text x="1067" y="427" text-anchor="middle" class="sub">HTTPS receiver</text>
+  <path d="M260 420H340" class="optional"/><path d="M575 420H655" class="optional"/><path d="M890 420H965" class="optional"/>
+</svg>
