@@ -4,20 +4,20 @@
 
 **Featured image:** `src/main/resources/static/images/jdbc-central-config-flow.svg`
 
-**Alt text:** Oracle JDBC reads a centralized JSON configuration from OCI Object Storage, resolves secrets from OCI Vault, and connects to an Oracle Database; a separate optional path sends object changes through OCI Events and Notifications to an application listener.
+**Alt text:** Oracle JDBC reads a centralized JSON configuration from OCI Object Storage, resolves secrets from OCI Vault, and connects to an Oracle Database; an optional path routes object change notifications through OCI Events and Notifications to an application-owned HTTPS receiver.
 
 ## Key Takeaways
 
 - The original `jdbc-centralized-config` sample already demonstrates the core OCI Object Storage configuration-provider pattern. For a JDBC app, the main changes are the provider dependency, configuration object, and JDBC URL.
 - The OCI provider reads connection properties from the object and supports Vault references; your SQL and normal JDBC calls need not change.
-- A notification webhook and immediate cache invalidation are a separate feature. The public OCI provider README and inspected public artifacts do not document the `EVENT_LISTENER_PORT` / `EVENT_LISTENER_PATH` servlet described in the supplied design note.
+- An application-owned webhook can receive OCI Notifications, while configuration cache refresh and UCP connection retirement remain separate application lifecycle steps.
 - Evicting or refreshing configuration does not by itself drain existing UCP connections. Verify the behavior against the exact JDBC and UCP releases you deploy.
 
 If an application already connects with Oracle JDBC, centralized configuration can move its connection details into an OCI Object Storage JSON object without rewriting its SQL or connection-use code. The original [JDBC centralized configuration sample](https://github.com/oracle-samples/oracle-db-examples/tree/main/java/jdbc-centralized-config) already demonstrates this idea, including an OCI Object Storage URL and an example payload. The [OCI provider README](https://github.com/oracle/ojdbc-extensions/tree/main/ojdbc-provider-oci#oci-object-storage-config-provider) documents the provider URL and JSON shape.
 
-This article first walks through that supported config-only path. It then describes the extra architecture required to react to object updates using OCI Events, Notifications, and a webhook. Treat the webhook steps as conditional: first confirm that the exact provider artifact you plan to use contains a supported listener, or implement and operate your own callback endpoint. The public references linked here do not document the listener switches from the supplied Confluence design note.
+This article first walks through that supported config-only path. It then shows how to receive OCI Notifications in a Spring Boot application when an Object Storage event occurs, and explains the separate work needed to apply a configuration change to a running UCP pool.
 
-![Diagram: JDBC config-only flow from the application through the OCI provider to Object Storage, Vault, and the database. A dashed optional path shows object events routed through Events and Notifications to an application-owned or confirmed provider listener.](src/main/resources/static/images/jdbc-central-config-flow.svg)
+![Diagram: JDBC config-only flow from the application through the OCI provider to Object Storage, Vault, and the database. A dashed optional path routes object change notifications through OCI Events and Notifications to an application-owned HTTPS receiver.](src/main/resources/static/images/jdbc-central-config-flow.svg)
 
 ## What the original sample already provides
 
@@ -82,7 +82,7 @@ For wallet-based connections, the provider documents a separate `wallet_location
 | --- | --- | --- |
 | Read connection properties centrally | Provider JAR, OCI access, JSON object, provider JDBC URL | Rewrite SQL or JDBC connection calls |
 | Use the centralized URL with UCP | Configure UCP's JDBC URL to the provider URL | Close active connections just because the object changed |
-| React quickly to object updates | Events rule, Notifications topic/subscription, and a supported or custom HTTPS receiver | Add a listener to the public provider if that artifact does not contain one |
+| React to object updates | Events rule, Notifications topic/subscription, and an application HTTPS receiver | Automatically refresh or drain a UCP pool |
 | Retire connections using changed settings | An explicit pool lifecycle/refresh strategy supported by your chosen UCP version | Guarantee that configuration cache eviction drains the pool |
 
 The public OCI provider README documents a configuration cache with a default 24-hour time-to-live, background refresh after soft expiration, and up to 30 additional minutes of stale use when refresh fails. `config_time_to_live` is measured in seconds. Setting it to `60` is a simple way to check for changes more often without building an event receiver. It is not a guarantee that every active session will change within exactly 60 seconds, and existing UCP connections have a separate lifecycle. Consider the additional remote reads for your workload.
@@ -104,29 +104,97 @@ For many apps, the simple change loop is: update the JSON object, let the provid
 
 This avoids an Events rule, Notifications subscription, public callback, and callback certificate. It does not force-close sessions already in the pool. Use event delivery only when the extra speed justifies operating a receiver and the target JDBC/UCP versions have a verified refresh lifecycle.
 
-## Optional: react to Object Storage changes
+## Optional: react to Object Storage change notifications
 
-OCI Object Storage can emit events for object changes. OCI Events can match those events and publish them to an OCI Notifications topic. Notifications supports HTTPS custom URL subscriptions, including a subscription confirmation step. That gives you event delivery infrastructure, but your application still needs a real, reachable HTTPS handler that implements the Notifications protocol and knows how to refresh the relevant configuration and pool.
+OCI Object Storage can emit events for object changes. OCI Events can match those events and publish them to an OCI Notifications topic. Notifications supports HTTPS custom URL subscriptions, including a subscription confirmation step. The Spring Boot application hosts the HTTPS handler; a separate refresh coordinator applies accepted events to configuration and UCP.
 
 ![Diagram: optional event refresh sequence—Object Storage change, Events rule, Notifications topic, HTTPS receiver, cache refresh, then a new physical UCP connection; existing sessions are shown as a separate lifecycle.](src/main/resources/static/images/optional-ucp-refresh-flow.svg)
 
-### The steps to configure UCP Webhooks (first we’d need to choose the container, eg Spring Boot).
+### The steps to configure UCP Webhooks (we are using Spring Boot in this case).
 
-These steps describe the integration work to plan. They are not a claim that every published `ojdbc-provider-oci` version supplies a built-in webhook servlet.
+Here, “webhook” means an HTTPS endpoint in the application that accepts OCI Notifications POSTs. OCI Events and Notifications deliver the event; the endpoint is your Spring Boot code. Receiving an event does not by itself evict the provider's cached configuration or recycle physical connections in UCP. Keep those as separate, version-specific application steps.
 
-1. **Choose the container and receiver.** For example, choose Spring Boot with its embedded servlet container. Then decide whether the selected, version-pinned OCI provider has a documented listener or whether the app will implement a dedicated HTTPS endpoint. Confirm this from that artifact's documentation/source before configuring OCI to call it.
-2. **Decide what the callback does.** Define which Object Storage object/resource IDs are accepted, how the Notifications confirmation request is handled, how authentic notifications are validated, and how duplicates/retries are made safe. Do not assume the callback's existence implies a UCP pool refresh API.
-3. **Connect the handler to the configuration lifecycle.** If the selected provider supports an explicit cache-eviction hook, use the documented API and identify the correct configuration key. If it does not, use a supported TTL/reload strategy or implement the needed refresh integration. Separately define how UCP retires old physical connections and handles in-flight work.
-4. **Expose HTTPS for OCI Notifications.** The endpoint must be publicly accessible, accept HTTPS POSTs, and use a valid CA-issued certificate; OCI Notifications does not accept self-signed certificates. The service supports Basic Authentication, but the username/password are part of the URL and query parameters are not allowed. Also account for the documented five-second connection/read timeouts.
-5. **Create the Notifications topic and HTTPS subscription.** Add the HTTPS custom URL subscription to the topic, implement the confirmation flow, and confirm the endpoint is active. OCI sends a confirmation URL that expires after three days. If the endpoint requires authentication, it must respond with `401 Unauthorized` and a `WWW-Authenticate: Basic` header for unauthenticated requests. Keep the callback responsive and reachable for delivery retries.
-6. **Enable and route Object Storage events.** Enable object events on the bucket, create an OCI Events rule for the needed object update/delete event types, filter to the target bucket/object where possible, and set Notifications as the rule action.
-7. **Test the full lifecycle.** Change a test object, inspect Events and Notifications delivery, confirm the handler acts once or safely handles retries, and verify a *new physical connection* uses the updated descriptor. Independently confirm what happens to borrowed and idle UCP connections.
+#### 1. Add a dedicated Spring Boot route
 
-The original sample plus centralized configuration does not need these webhook steps. Add them only if near-immediate, event-triggered reaction is a requirement and you have a supported receiver plus a verified pool lifecycle plan.
+Use a small controller at a stable path such as `/notifications/oci`. Read the original request body so the verifier can validate the delivered bytes and signature metadata. The verification component below is an explicit application integration point: implement it from current OCI Notifications signature-validation guidance before allowing a notification to trigger work. Check the message ID for duplicates because OCI retries unacknowledged deliveries.
+
+```java
+@RestController
+@RequestMapping("/notifications/oci")
+final class OciNotificationController {
+  private final OciNotificationVerifier verifier;
+  private final NotificationDispatcher dispatcher;
+
+  OciNotificationController(OciNotificationVerifier verifier,
+                            NotificationDispatcher dispatcher) {
+    this.verifier = verifier;
+    this.dispatcher = dispatcher;
+  }
+
+  @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+  ResponseEntity<Void> receive(
+      @RequestHeader HttpHeaders headers,
+      @RequestBody byte[] body) {
+    verifier.verify(headers, body); // Reject invalid signature/metadata.
+    dispatcher.acceptOnce(headers, body); // Persist/dedupe, then enqueue quickly.
+    return ResponseEntity.accepted().build();
+  }
+}
+```
+
+`NotificationDispatcher` branches on `X-OCI-NS-MessageType`. For `SubscriptionConfirmation`, validate the confirmation URL against the expected OCI HTTPS host/region and complete confirmation using the URL in the header or JSON body. Do not fetch arbitrary URLs from an unauthenticated request. For `Notification`, parse the event and accept only the expected topic, bucket, object, and event types. Return a 2xx only after the message is durably accepted; slow database or pool work inline risks OCI's short callback timeout. Store message IDs for idempotency and send accepted work to a bounded queue.
+
+#### 2. Require HTTPS and configure subscription authentication
+
+Deploy behind a public DNS name and a certificate issued by a certificate authority trusted by OCI Notifications. A self-signed certificate is rejected for a custom HTTPS subscription. Notifications custom URL subscriptions support Basic Authentication: configure a dedicated random credential from a secret store, keep it out of source control and logs, and put the percent-encoded username and password in the subscription URL. Do not add query parameters. OCI expects unauthenticated requests to receive `401 Unauthorized` with `WWW-Authenticate: Basic`.
+
+Example URL shape (replace the sample values and percent-encode reserved characters):
+
+```text
+https://<user>:<percent-encoded-password>@<public-host>/notifications/oci
+```
+
+Configure Spring Security or the reverse proxy to enforce the same Basic credential and answer unauthenticated requests with the required challenge. For a standalone receiver, Spring Boot can read credentials from environment variables instead of source control:
+
+```yaml
+spring:
+  security:
+    user:
+      name: ${OCI_NS_USER}
+      password: ${OCI_NS_PASSWORD}
+```
+
+Scope authentication to the receiver route in a larger app. Restrict request size, allow only `POST` on this path, redact the Authorization header, and monitor TLS termination and certificate renewal. OCI specifies short connection/read deadlines (five seconds), so acknowledge promptly after durable acceptance.
+
+#### 3. Create and confirm the OCI Notifications subscription
+
+In the OCI Console, open **Developer Services → Application Integration → Notifications → Topics**, create a topic, then add an **HTTPS (Custom URL)** subscription using the URL above. The first delivery is a subscription confirmation. Handle `X-OCI-NS-ConfirmationURL` (or `ConfirmationURL` in the JSON body), complete it promptly, and check the subscription state becomes **Active**; the confirmation URL expires after three days. If the endpoint requires Basic Auth, verify the unauthenticated response has status 401 and the Basic challenge before creating the subscription.
+
+Requests include `X-OCI-NS-MessageId`, `X-OCI-NS-TopicOcid`, `X-OCI-NS-TopicName`, and `X-OCI-NS-MessageType`. Signature metadata includes `X-OCI-NS-Signature`, `X-OCI-NS-Timestamp`, `X-OCI-NS-SignatureVersion`, and `X-OCI-NS-SigningCertURL`. Validate signatures using OCI's documented process and trusted certificate handling; do not trust a signing-certificate URL supplied by a request without validating it.
+
+#### 4. Enable Object Storage events and route them to the topic
+
+On the bucket that holds the centralized configuration, enable emitting object events. In the OCI Console, open **Observability & Management → Events Service → Rules**, create a rule in the bucket's compartment, and choose the Object Storage event types you need (for example object update and object delete). Add conditions for the bucket and object name where the event fields allow it. Set the action to **Notifications** and select the topic. Save the rule and check its enabled state. The exact event names and JSON fields are listed in the OCI Events producer and event-envelope references below.
+
+#### 5. Connect accepted events to a safe refresh policy
+
+Have the queued worker compare the event resource to the one configuration object, fetch or re-resolve updated settings through the supported provider path, then apply a documented UCP lifecycle strategy. Verify the exact JDBC provider and UCP versions for cache refresh and pool retirement APIs before wiring them in. Define how in-flight requests finish and how idle connections are replaced; avoid abruptly closing borrowed connections. If there is no supported immediate refresh hook, use `config_time_to_live` and normal pool lifecycle instead of inventing one.
+
+#### 6. Test delivery, retries, and connection behavior
+
+First send an authorized sample POST and an unauthorized request; confirm the latter receives `401` plus `WWW-Authenticate: Basic`. Create the subscription and confirm it reaches **Active**. Update a test object, inspect event and notification delivery metrics/logs, and confirm a duplicate message ID is processed once. Finally, verify that a newly created physical database connection uses the changed descriptor and separately observe borrowed and idle connections. Notifications retries failed deliveries, so alert on sustained failures and make processing idempotent.
+
+#### Other Java containers
+
+- **Micronaut:** expose the same POST route with `@Controller` and `@Post`, and use Micronaut Security for the Basic challenge.
+- **Helidon:** implement the route with the Helidon WebServer/Jersey or Nima routing API used by the application, with matching authentication and request limits.
+- **Quarkus:** expose it with JAX-RS `@Path`/`@POST` (or Quarkus REST) and configure the same Basic authentication and TLS at the app or ingress.
+
+All three use the same OCI confirmation, signature validation, idempotency, fast acknowledgement, and UCP lifecycle requirements. The original JDBC sample plus centralized configuration does not require a webhook; add this path only when event-triggered reaction is needed.
 
 ## Clarifying the sample in this repository
 
-The companion demo adds a Spring Boot web application, UCP datasource wiring, a read-only database identity endpoint, and this explanatory blog page. Those pieces make a runnable web demo and explain how a container could host an endpoint. They do not, by themselves, establish that the public OCI provider implements the listener options in the Confluence design note. The deployment's ordinary database connectivity should be described separately from an end-to-end Object Storage event webhook unless the deployed build has been verified to receive and process those callbacks.
+The companion demo adds a Spring Boot web application, UCP datasource wiring, a read-only database identity endpoint, and this explanatory blog page. The Spring Boot receiver example above shows where a custom callback can live; it is separate from the JDBC provider URL and does not imply that the provider itself exposes a webhook servlet. Describe ordinary database connectivity separately from end-to-end event processing unless the deployed build has been verified to receive and process those callbacks.
 
 ## References and further viewing
 
@@ -137,6 +205,11 @@ The companion demo adds a Spring Boot web application, UCP datasource wiring, a 
 - [Episode 13: Oracle Database 23ai — JDBC Service Provider Extension: Centralized Config](https://www.youtube.com/watch?v=09SWI_y6Xz0)
 - [Getting Started with OCI Events](https://docs.oracle.com/en-us/iaas/Content/Events/Concepts/eventsgetstarted.htm)
 - [Creating an HTTPS (Custom URL) Notifications Subscription](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/create-subscription-https.htm)
+- [Confirming a Notifications Subscription](https://docs.oracle.com/en-us/iaas/Content/Notification/Tasks/confirm-subscription.htm)
+- [Notifications overview and message signature headers](https://docs.oracle.com/en-us/iaas/Content/Notification/Concepts/notificationoverview.htm)
+- [Creating an OCI Events rule](https://docs.oracle.com/en-us/iaas/Content/Events/Task/create-events-rule.htm)
+- [Object Storage event producers](https://docs.oracle.com/en-us/iaas/Content/Events/Reference/eventsproducers.htm)
+- [OCI event envelope reference](https://docs.oracle.com/en-us/iaas/Content/Events/Reference/eventenvelopereference.htm)
 - [OCI provider configuration caching](https://github.com/oracle/ojdbc-extensions/blob/main/ojdbc-provider-oci/README.md#caching-configuration)
 
 ## Frequently asked questions
@@ -159,4 +232,4 @@ Yes. Set `config_time_to_live` in seconds in the configuration object. A shorter
 
 ### Is the provider webhook already part of the public OCI provider sample?
 
-The public README and the public artifacts I checked do not document or contain the listener described by `EVENT_LISTENER_PORT` and `EVENT_LISTENER_PATH`. Treat that part as a separate, version-dependent integration until Oracle's release documentation for the exact artifact confirms it.
+The receiver can be implemented in the application as shown above. Check the exact provider release documentation before relying on provider-specific listener options; an application receiver and the provider configuration cache have separate lifecycles.

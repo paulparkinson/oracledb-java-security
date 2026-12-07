@@ -27,7 +27,7 @@
   <text x="777" y="270" text-anchor="middle" class="title">OCI Vault</text>
   <text x="777" y="296" text-anchor="middle" class="sub">optional secret references</text>
   <path d="M777 205V225" class="arrow"/>
-  <text x="40" y="366" class="label">OPTIONAL EVENT PATH — requires a supported listener or your own HTTPS handler</text>
+  <text x="40" y="366" class="label">OPTIONAL EVENT PATH — OCI Events + Notifications + app HTTPS receiver</text>
   <rect x="40" y="390" width="220" height="60" class="box"/><text x="150" y="427" text-anchor="middle" class="sub">Object change</text>
   <rect x="350" y="390" width="225" height="60" class="box"/><text x="462" y="427" text-anchor="middle" class="sub">OCI Events rule</text>
   <rect x="665" y="390" width="225" height="60" class="box"/><text x="777" y="427" text-anchor="middle" class="sub">Notifications topic</text>
